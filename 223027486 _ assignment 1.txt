@@ -1,0 +1,230 @@
+ # Online Learning Feedback and Course Evaluation System
+
+# Case Study Overview
+
+The Online Learning Feedback and Course Evaluation System is a PostgreSQL-based database designed to record and analyze student feedback, course quality, instructor performance, and departmental effectiveness.
+It provides valuable insights for academic improvement and decision-making in educational institutions.
+
+1. Database Schema Design
+# Tables and Relationships
+
+# Department Table
+CREATE TABLE Department (
+    DeptID SERIAL PRIMARY KEY,
+    DeptName VARCHAR(100) NOT NULL,
+    FacultyHead VARCHAR(100),
+    Contact VARCHAR(100)
+);
+
+# Instructor Table
+CREATE TABLE Instructor (
+    InstructorID SERIAL PRIMARY KEY,
+    FullName VARCHAR(100) NOT NULL,
+    DeptID INT REFERENCES Department(DeptID) ON DELETE CASCADE,
+    Email VARCHAR(100),
+    Experience INT CHECK (Experience >= 0)
+);
+
+# Course Table
+CREATE TABLE Course (
+    CourseID SERIAL PRIMARY KEY,
+    InstructorID INT REFERENCES Instructor(InstructorID),
+    DeptID INT REFERENCES Department(DeptID),
+    Title VARCHAR(100) NOT NULL,
+    CreditHours INT CHECK (CreditHours > 0),
+    Level VARCHAR(50)
+);
+
+# Student Table
+CREATE TABLE Student (
+    StudentID SERIAL PRIMARY KEY,
+    FullName VARCHAR(100),
+    Gender VARCHAR(10) CHECK (Gender IN ('Male', 'Female')),
+    Email VARCHAR(100),
+    YearOfStudy INT CHECK (YearOfStudy BETWEEN 1 AND 5)
+);
+
+# Feedback Table
+CREATE TABLE Feedback (
+    FeedbackID SERIAL PRIMARY KEY,
+    StudentID INT REFERENCES Student(StudentID),
+    CourseID INT REFERENCES Course(CourseID) ON DELETE CASCADE,
+    Rating INT CHECK (Rating BETWEEN 1 AND 5),
+    Comment TEXT,
+    DateSubmitted DATE DEFAULT CURRENT_DATE
+);
+
+# Evaluation Summary Table
+CREATE TABLE EvaluationSummary (
+    SummaryID SERIAL PRIMARY KEY,
+    CourseID INT UNIQUE REFERENCES Course(CourseID),
+    AvgRating NUMERIC(3,2),
+    TotalResponses INT,
+    EvaluationDate DATE DEFAULT CURRENT_DATE
+);
+
+2. Sample Data Insertion
+
+-- Departments
+INSERT INTO Department (DeptName, FacultyHead, Contact) VALUES
+('Computer Science', 'Dr. Alice', 'alice@uni.edu'),
+('Business', 'Dr. Ben', 'ben@uni.edu'),
+('Education', 'Dr. Carol', 'carol@uni.edu');
+
+# Instructors
+INSERT INTO Instructor (FullName, DeptID, Email, Experience) VALUES
+('John Doe', 1, 'john@uni.edu', 5),
+('Jane Smith', 1, 'jane@uni.edu', 8),
+('Robert Brown', 2, 'robert@uni.edu', 10),
+('Emily White', 3, 'emily@uni.edu', 6),
+('Michael Green', 2, 'michael@uni.edu', 3);
+
+# Students
+INSERT INTO Student (FullName, Gender, Email, YearOfStudy) VALUES
+('Alice Johnson', 'Female', 'alicej@uni.edu', 2),
+('Brian Lee', 'Male', 'brianl@uni.edu', 3),
+('Carla Kim', 'Female', 'carlak@uni.edu', 1),
+('David Chan', 'Male', 'davidc@uni.edu', 4),
+('Eva Thomas', 'Female', 'evat@uni.edu', 2),
+('Frank Okoro', 'Male', 'franko@uni.edu', 3),
+('Grace Liu', 'Female', 'gracel@uni.edu', 4),
+('Henry Adams', 'Male', 'henrya@uni.edu', 1),
+('Ivy Njoroge', 'Female', 'ivyn@uni.edu', 5),
+('James Phiri', 'Male', 'jamesp@uni.edu', 2);
+
+# Courses
+INSERT INTO Course (InstructorID, DeptID, Title, CreditHours, Level) VALUES
+(1, 1, 'Database Systems', 3, 'Undergraduate'),
+(2, 1, 'Machine Learning', 4, 'Postgraduate'),
+(3, 2, 'Business Analytics', 3, 'Postgraduate'),
+(4, 3, 'Educational Psychology', 3, 'Undergraduate'),
+(5, 2, 'Marketing Strategies', 2, 'Undergraduate');
+
+# Feedback
+INSERT INTO Feedback (StudentID, CourseID, Rating, Comment) VALUES
+(1, 1, 5, 'Excellent course!'),
+(2, 1, 4, 'Very informative'),
+(3, 2, 3, 'Good but challenging'),
+(4, 3, 5, 'Loved it!'),
+(5, 4, 2, 'Too basic'),
+(6, 5, 4, 'Interesting'),
+(7, 3, 4, 'Well structured'),
+(8, 2, 5, 'Highly engaging'),
+(9, 4, 3, 'Average'),
+(10, 1, 4, 'Good explanations');
+
+3. Analysis Queries
+ # a Average Feedback Rating per Course
+SELECT 
+    c.Title,
+    ROUND(AVG(f.Rating), 2) AS AvgRating
+FROM Course c
+JOIN Feedback f ON c.CourseID = f.CourseID
+GROUP BY c.Title
+ORDER BY AvgRating DESC;
+
+# b Update Summary Table after Feedback
+INSERT INTO EvaluationSummary (CourseID, AvgRating, TotalResponses)
+SELECT 
+    c.CourseID,
+    ROUND(AVG(f.Rating), 2),
+    COUNT(f.FeedbackID)
+FROM Course c
+JOIN Feedback f ON c.CourseID = f.CourseID
+GROUP BY c.CourseID
+ON CONFLICT (CourseID) DO UPDATE 
+SET AvgRating = EXCLUDED.AvgRating,
+    TotalResponses = EXCLUDED.TotalResponses,
+    EvaluationDate = CURRENT_DATE;
+
+ # c Identify Instructors with Lowest-Rated Courses
+SELECT 
+    i.FullName AS Instructor,
+    c.Title AS Course,
+    ROUND(AVG(f.Rating), 2) AS AvgRating
+FROM Instructor i
+JOIN Course c ON i.InstructorID = c.InstructorID
+JOIN Feedback f ON c.CourseID = f.CourseID
+GROUP BY i.FullName, c.Title
+ORDER BY AvgRating ASC
+LIMIT 3;
+
+# d View: Top-Rated Courses per Department
+CREATE OR REPLACE VIEW TopRatedCourses AS
+WITH AvgPerCourse AS (
+    SELECT 
+        d.DeptName,
+        c.Title,
+        ROUND(AVG(f.Rating), 2) AS AvgRating
+    FROM Department d
+    JOIN Course c ON d.DeptID = c.DeptID
+    JOIN Feedback f ON c.CourseID = f.CourseID
+    GROUP BY d.DeptName, c.Title
+),
+MaxPerDept AS (
+    SELECT DeptName, MAX(AvgRating) AS MaxRating
+    FROM AvgPerCourse
+    GROUP BY DeptName
+)
+SELECT 
+    a.DeptName,
+    a.Title,
+    a.AvgRating
+FROM AvgPerCourse a
+JOIN MaxPerDept m ON a.DeptName = m.DeptName AND a.AvgRating = m.MaxRating
+ORDER BY a.DeptName;
+
+
+Check results:
+
+SELECT * FROM TopRatedCourses;
+
+ # e Trigger to Recalculate Average Rating on New Feedback
+CREATE OR REPLACE FUNCTION update_evaluation_summary()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO EvaluationSummary (CourseID, AvgRating, TotalResponses)
+    SELECT 
+        NEW.CourseID,
+        ROUND(AVG(f.Rating), 2),
+        COUNT(f.FeedbackID)
+    FROM Feedback f
+    WHERE f.CourseID = NEW.CourseID
+    GROUP BY f.CourseID
+    ON CONFLICT (CourseID) DO UPDATE
+    SET AvgRating = EXCLUDED.AvgRating,
+        TotalResponses = EXCLUDED.TotalResponses,
+        EvaluationDate = CURRENT_DATE;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_update_summary
+AFTER INSERT ON Feedback
+FOR EACH ROW
+EXECUTE FUNCTION update_evaluation_summary();
+
+# 4. ERD (Entity–Relationship Diagram)
+Department (1) ───< Instructor (N)
+Instructor (1) ───< Course (N)
+Course (1) ───< Feedback (N)
+Student (1) ───< Feedback (N)
+Course (1) ─── EvaluationSummary (1)
+
+Key points:
+
+Departments oversee many instructors.Each instructor teaches multiple courses.
+
+Each course receives feedback from many students.
+Each course has exactly one evaluation summary.
+
+# 5. Conclusion
+
+This Online Learning Feedback and Course Evaluation System provides a relational database solution for academic quality monitoring.
+It supports:
+
+Automatic summary updates via triggers
+Aggregated views of course performance
+Easy identification of strong and weak courses/instructors
+The design ensures referential integrity, data consistency, and scalability for future analytics integration.
+
